@@ -104,8 +104,8 @@
           </div>
           <div class="bracket-toolbar">
             <div class="bracket-tip">
-              Click a Round-of-32 team to explore valid alternatives. Use the
-              arrow to advance your winner.
+              Completed scores advance each winner automatically. Open matches
+              can still be explored and picked manually.
             </div>
             <div class="controls">
               <button class="chip" id="printBtn">Print bracket</button>
@@ -195,6 +195,39 @@
       hidden
     ></div>
     <div class="toast" id="toast"></div>
+    <section
+      class="champion-celebration"
+      id="championCelebration"
+      aria-hidden="true"
+      hidden
+    >
+      <div
+        class="celebration-confetti"
+        id="celebrationConfetti"
+        aria-hidden="true"
+      ></div>
+      <div
+        class="celebration-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="celebrationTitle"
+      >
+        <button
+          class="celebration-close"
+          type="button"
+          data-close-celebration
+          aria-label="Close champion celebration"
+        >
+          ×
+        </button>
+        <p>2026 FIFA WORLD CUP</p>
+        <div class="celebration-trophy" aria-hidden="true">🏆</div>
+        <div class="celebration-flag" id="celebrationFlag"></div>
+        <h2 id="celebrationTitle">World champions</h2>
+        <strong id="celebrationChampion"></strong>
+        <span>Champions of the world!</span>
+      </div>
+    </section>
 
     <!-- Generated data loads before the hand-maintained application code. -->
     <script src="assets/js/data.js" defer></script>

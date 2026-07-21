@@ -64,6 +64,23 @@ const FLAG_FILE_BY_TEAM_CODE = {
 const GOOGLE_SHEET_ID = "1tvoPbpXmwkwtVDLVJo62wM_etwknNg9ZXDrMZHLJl6k";
 const STORAGE_KEY = "roadto26-state";
 const STATE_VERSION = 6;
+const KNOCKOUT_ROUTES = {
+  89: "W73 vs W76",
+  90: "W75 vs W78",
+  91: "W74 vs W77",
+  92: "W79 vs W80",
+  93: "W84 vs W83",
+  94: "W82 vs W81",
+  95: "W87 vs W86",
+  96: "W85 vs W88",
+  97: "W89 vs W90",
+  98: "W93 vs W94",
+  99: "W91 vs W92",
+  100: "W95 vs W96",
+  101: "W97 vs W98",
+  102: "W99 vs W100",
+  104: "W101 vs W102",
+};
 
 let teamByName = {};
 let matchByNumber = {};
@@ -73,12 +90,12 @@ let defaultScores = {};
 function rebuildDataIndexes() {
   teamByName = Object.fromEntries(DATA.teams.map((t) => [t.name, t]));
   matchByNumber = Object.fromEntries(DATA.matches.map((m) => [m.number, m]));
-  if (matchByNumber[100]) matchByNumber[100].label = "W95 vs W96";
+  for (const [number, label] of Object.entries(KNOCKOUT_ROUTES)) {
+    if (matchByNumber[number]) matchByNumber[number].label = label;
+  }
   sourceMap = {};
   for (const match of DATA.matches) {
-    const route = (match.number === 100 ? "W95 vs W96" : match.label).match(
-      /^W(\d+)\s+vs\s+W(\d+)$/,
-    );
+    const route = match.label.match(/^W(\d+)\s+vs\s+W(\d+)$/);
     if (route) sourceMap[match.number] = [Number(route[1]), Number(route[2])];
   }
 }
@@ -633,11 +650,28 @@ function participants(num) {
     return [loser(101), loser(102)];
   }
   const src = sourceMap[num] || [];
-  return src.map((n) => state.winners[n] || null);
+  return src.map((n) => resolvedWinner(n));
+}
+function scoreWinner(num) {
+  const score = state.scores[num],
+    teams = participants(num);
+  if (
+    !score ||
+    score.length !== 2 ||
+    score.some((value) => value === "" || !Number.isFinite(Number(value))) ||
+    !teams[0] ||
+    !teams[1] ||
+    Number(score[0]) === Number(score[1])
+  )
+    return null;
+  return Number(score[0]) > Number(score[1]) ? teams[0] : teams[1];
+}
+function resolvedWinner(num) {
+  return scoreWinner(num) || state.winners[num] || null;
 }
 function loser(num) {
   const p = participants(num),
-    w = state.winners[num];
+    w = resolvedWinner(num);
   return w ? p.find((x) => x && x !== w) || null : null;
 }
 function sanitize() {
@@ -650,6 +684,11 @@ function sanitize() {
       91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
     ]) {
       const w = state.winners[num];
+      if (w && scoreWinner(num)) {
+        delete state.winners[num];
+        changed = true;
+        continue;
+      }
       if (w && !participants(num).includes(w)) {
         delete state.winners[num];
         changed = true;
@@ -668,6 +707,34 @@ function toast(msg) {
   el.classList.add("show");
   setTimeout(() => el.classList.remove("show"), 1800);
 }
+let celebrationTimer;
+function closeChampionCelebration() {
+  const celebration = document.getElementById("championCelebration");
+  celebration.classList.remove("show");
+  celebration.setAttribute("aria-hidden", "true");
+  clearTimeout(celebrationTimer);
+  setTimeout(() => {
+    if (!celebration.classList.contains("show")) celebration.hidden = true;
+  }, 350);
+}
+function celebrateChampion(name) {
+  if (!name) return;
+  const celebration = document.getElementById("championCelebration"),
+    colors = ["#ecff43", "#63ffda", "#ff3c02", "#b486ff", "#ffffff"];
+  document.getElementById("celebrationChampion").textContent = name;
+  document.getElementById("celebrationFlag").innerHTML = flag(name);
+  document.getElementById("celebrationConfetti").innerHTML = Array.from(
+    { length: 72 },
+    (_, index) =>
+      `<i style="--x:${(index * 37) % 100}%;--delay:${(index % 12) * 0.06}s;--drift:${(index % 9) - 4};--color:${colors[index % colors.length]}"></i>`,
+  ).join("");
+  celebration.hidden = false;
+  celebration.setAttribute("aria-hidden", "false");
+  requestAnimationFrame(() => celebration.classList.add("show"));
+  clearTimeout(celebrationTimer);
+  celebrationTimer = setTimeout(closeChampionCelebration, 8000);
+  document.querySelector("[data-close-celebration]")?.focus();
+}
 function renderStats() {
   const count = Object.values(state.scores).filter(
     (s) =>
@@ -676,7 +743,7 @@ function renderStats() {
       s.every((v) => v !== "" && Number.isFinite(Number(v))),
   ).length;
   document.getElementById("playedStat").textContent = count;
-  const champ = state.winners[104];
+  const champ = resolvedWinner(104);
   document.getElementById("heroChampion").textContent =
     champ || "Still unwritten";
   document.getElementById("championName").textContent =
@@ -703,11 +770,15 @@ function renderMatches() {
   const grid = document.getElementById("matchGrid"),
     more = document.getElementById("matchMore");
   let matches = DATA.matches.filter(
-      (m) =>
-        (activeFilter === "All" || m.stage === activeFilter) &&
-        (m.home + " " + m.away + " " + m.city + " " + m.label)
-          .toLowerCase()
-          .includes(searchTerm),
+      (m) => {
+        const dynamic =
+            m.number >= 73 ? participants(m.number) : [m.home, m.away],
+          haystack = [...dynamic, m.city, m.label].join(" ").toLowerCase();
+        return (
+          (activeFilter === "All" || m.stage === activeFilter) &&
+          haystack.includes(searchTerm)
+        );
+      },
     ),
     visible = matches.slice(0, matchVisibleLimit);
   grid.innerHTML = visible.length
@@ -850,14 +921,15 @@ function applyTeamChoice(name) {
 function matchCard(num) {
   const m = matchByNumber[num],
     p = participants(num),
-    w = state.winners[num],
+    w = resolvedWinner(num),
+    locked = Boolean(scoreWinner(num)),
     isFinal = num === 104,
     tokens = m.label.split(/\s+vs\s+/);
   const rows = p
     .map((name, i) =>
       num <= 88
-        ? `<div class="pick-row ${w === name ? "winner" : ""}"><button type="button" class="team-choice" data-team-picker="${num}:${i}" aria-label="Change ${esc(name || slotDescription(tokens[i]))}"><span class="team"><span class="flag">${flag(name)}</span><span class="${name ? "" : "tbd"}">${esc(name || slotDescription(tokens[i]))}</span></span><span class="picker-chevron">⌄</span></button><button type="button" class="advance-btn ${w === name ? "chosen" : ""}" data-pick="${num}" data-team="${esc(name || "")}" ${name ? "" : "disabled"} aria-label="Advance ${esc(name || "team")}">${w === name ? "✓" : "→"}</button></div>`
-        : `<button class="pick-row ${w === name ? "winner" : ""}" data-pick="${num}" data-team="${esc(name || "")}" ${name ? "" : "disabled"}><span class="team"><span class="flag">${flag(name)}</span><span class="${name ? "" : "tbd"}">${esc(name || "Winner TBD")}</span></span>${w === name ? '<span class="pick-mark">✓</span>' : ""}</button>`,
+        ? `<div class="pick-row ${w === name ? "winner" : ""} ${locked ? "result-locked" : ""}"><button type="button" class="team-choice" data-team-picker="${num}:${i}" aria-label="Change ${esc(name || slotDescription(tokens[i]))}" ${locked ? "disabled" : ""}><span class="team"><span class="flag">${flag(name)}</span><span class="${name ? "" : "tbd"}">${esc(name || slotDescription(tokens[i]))}</span></span>${locked ? "" : '<span class="picker-chevron">⌄</span>'}</button><button type="button" class="advance-btn ${w === name ? "chosen" : ""}" data-pick="${num}" data-team="${esc(name || "")}" ${!name || locked ? "disabled" : ""} aria-label="Advance ${esc(name || "team")}">${w === name ? "✓" : locked ? "" : "→"}</button></div>`
+        : `<button class="pick-row ${w === name ? "winner" : ""} ${locked ? "result-locked" : ""}" data-pick="${num}" data-team="${esc(name || "")}" ${!name || locked ? "disabled" : ""}><span class="team"><span class="flag">${flag(name)}</span><span class="${name ? "" : "tbd"}">${esc(name || "Winner TBD")}</span></span>${w === name ? '<span class="pick-mark">✓</span>' : ""}</button>`,
     )
     .join("");
   return `<article id="match-${num}" class="bracket-match ${w ? "selected" : ""} ${isFinal ? "final-card" : ""}" style="grid-column:${roundLayout[num][0]};grid-row:${roundLayout[num][1]} / span 2"><div class="bm-head"><span>Match ${num}</span><span>${dateLabel(m.kickoff)}</span></div>${rows}</article>`;
@@ -869,9 +941,10 @@ function renderBracket() {
     .map(matchCard)
     .join("");
   const p = participants(103),
-    w = state.winners[103];
+    w = resolvedWinner(103),
+    locked = Boolean(scoreWinner(103));
   document.getElementById("thirdPlace").innerHTML =
-    `<div class="bracket-match">${p.map((name) => `<button class="pick-row ${w === name ? "winner" : ""}" data-pick="103" data-team="${esc(name || "")}" ${name ? "" : "disabled"}><span class="team"><span class="flag">${flag(name)}</span><span class="${name ? "" : "tbd"}">${esc(name || "Semifinal loser TBD")}</span></span>${w === name ? '<span class="pick-mark">✓</span>' : ""}</button>`).join("")}</div>`;
+    `<div class="bracket-match">${p.map((name) => `<button class="pick-row ${w === name ? "winner" : ""} ${locked ? "result-locked" : ""}" data-pick="103" data-team="${esc(name || "")}" ${!name || locked ? "disabled" : ""}><span class="team"><span class="flag">${flag(name)}</span><span class="${name ? "" : "tbd"}">${esc(name || "Semifinal loser TBD")}</span></span>${w === name ? '<span class="pick-mark">✓</span>' : ""}</button>`).join("")}</div>`;
   requestAnimationFrame(drawConnectors);
 }
 function drawConnectors() {
@@ -976,14 +1049,31 @@ document.addEventListener("click", (e) => {
   }
   const pick = e.target.closest("[data-pick]");
   if (pick && pick.dataset.team) {
-    state.winners[pick.dataset.pick] = pick.dataset.team;
+    const number = Number(pick.dataset.pick);
+    if (scoreWinner(number)) {
+      toast("The final score already decides this match");
+      return;
+    }
+    state.winners[number] = pick.dataset.team;
     sanitize();
     render();
     toast(pick.dataset.team + " advances");
+    if (number === 104) celebrateChampion(pick.dataset.team);
+    return;
+  }
+  if (e.target.closest("[data-close-celebration]")) {
+    closeChampionCelebration();
     return;
   }
 });
 document.addEventListener("keydown", (e) => {
+  if (
+    e.key === "Escape" &&
+    !document.getElementById("championCelebration").hidden
+  ) {
+    closeChampionCelebration();
+    return;
+  }
   if (e.key === "Escape" && !document.getElementById("teamPicker").hidden) {
     closeTeamPicker();
     return;
@@ -1014,6 +1104,7 @@ document.addEventListener("change", (e) => {
     save();
     sanitize();
     render();
+    if (Number(n) === 104) celebrateChampion(resolvedWinner(104));
   }
 });
 document.getElementById("matchSearch").addEventListener("input", (e) => {
